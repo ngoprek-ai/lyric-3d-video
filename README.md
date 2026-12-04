@@ -15,21 +15,36 @@ What it builds:
 - **Delivery** — a master render plus a <30 MB upload copy and a no-music copy.
 
 ## Install
-```bash
-git clone https://github.com/innonkaduri/lyric-3d-video ~/.claude/skills/lyric-3d-video
-```
-Then in Claude Code just ask: *"make a 3D lyric video for the chorus of this song"* and give it the audio file and the lyrics.
+- **Claude Code:**
+  ```bash
+  git clone https://github.com/ngoprek-ai/lyric-3d-video ~/.claude/skills/lyric-3d-video
+  ```
+- **Antigravity (Windows):**
+  ```powershell
+  git clone https://github.com/ngoprek-ai/lyric-3d-video "$env:USERPROFILE\.gemini\config\skills\lyric-3d-video"
+  ```
+Then just ask your agent: *"make a 3D lyric video for the chorus of this song"* and give it the audio file and the lyrics.
 
 ## Requirements
-- **macOS** (the 3D letters are generated from fonts that ship with macOS: Futura, Avenir Next Condensed, Bodoni 72,
-  SignPainter, Arial Rounded — nothing font-related is redistributed here)
-- [Claude Code](https://claude.com/claude-code)
-- `ffmpeg`
-- `whisper-cli` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)) with `ggml-large-v3.bin` in `~/.cache/hyperframes/whisper/models/`
+- **Windows or macOS**
+  - **macOS:** uses built-in system fonts (Futura, Avenir Next Condensed, Bodoni 72, SignPainter, Arial Rounded).
+  - **Windows:** automatically maps the 5 font slots (`FC`, `AVC`, `BODB`, `SCR`, `RND`) to installed Windows fonts (with built-in fallbacks such as Impact, Arial Bold Italic, Georgia Bold, Segoe Script, Arial Black) and bundles `fc.ttf` into the project so headless Chromium renders cleanly.
+- [Claude Code](https://claude.com/claude-code) or Antigravity
+- `ffmpeg` & `ffprobe`
+- Word-level transcription (either one):
+  - `whisper-cli` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)) with `ggml-large-v3.bin` in `~/.cache/hyperframes/whisper/models/`, **or**
+  - Python `faster-whisper` (auto CPU `int8` fallback on Windows) or `openai-whisper`
 - Python 3 with `librosa soundfile numpy fonttools`
 - Node.js (rendering runs through [HyperFrames](https://hyperframes.heygen.com) via `npx`)
 
-Rendering is local and heavy: about 7 minutes for 40 seconds of video on an Apple-silicon Mac.
+Rendering is local and heavy: about 6–7 minutes for 40 seconds of video (tested on Apple Silicon Mac and Windows + NVIDIA GTX 1660 SUPER).
+
+## Cross-platform scripts (Windows + macOS + Linux)
+- `scripts/new_project.py` — cross-platform replacement for `new_project.sh`
+- `scripts/render_and_encode.py` — cross-platform replacement for `render_and_encode.sh` (uses `os.devnull` for 2-pass `ffmpeg`)
+- `scripts/fontjson.py` — auto-detects Windows vs macOS fonts + UTF-8 output
+- `scripts/analyze_song.py` — auto-falls back from `whisper-cli` to `faster-whisper` (with CPU `int8` fallback) or `openai-whisper`
+- `scripts/prep.py` — UTF-8 safe on Windows
 
 ## Notes
 - **Lyrics are yours to supply.** The skill never writes song lyrics on its own — it uses the lyrics you give it.
