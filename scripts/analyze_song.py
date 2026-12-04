@@ -14,10 +14,62 @@ import numpy as np, librosa
 MODEL = pathlib.Path.home() / ".cache/hyperframes/whisper/models/ggml-large-v3.bin"
 
 
+def transcribe_words(w16: pathlib.Path, wj: pathlib.Path, lang: str, whisper_model: str):
+    if shutil.which("whisper-cli") and MODEL.exists():
+        subprocess.run(
+            ["whisper-cli", "-m", str(MODEL), "-l", lang, "-f", str(w16), "-ml", "1", "-sow", "-ojf", "-of", str(wj.with_suffix(""))],
+            check=True, capture_output=True
+        )
+        return
+
+    # Cross-platform Python fallback: faster-whisper -> openai-whisper
+    transcription = []
+    try:
+        from faster_whisper import WhisperModel
+        print(f"transcribing with faster-whisper ({whisper_model}, lang={lang})...")
+        def _run_fw(dev, ctype):
+            m = WhisperModel(whisper_model, device=dev, compute_type=ctype)
+            segs, _ = m.transcribe(str(w16), language=lang if lang != "auto" else None, word_timestamps=True)
+            out = []
+            for seg in segs:
+                for w in (seg.words or []):
+                    txt = (w.word or "").strip()
+                    if txt:
+                        out.append({
+                            "offsets": {"from": int(round(w.start * 1000)), "to": int(round(w.end * 1000))},
+                            "text": txt,
+                        })
+            return out
+        try:
+            transcription = _run_fw("auto", "auto")
+        except RuntimeError:
+            print("faster-whisper GPU unavailable, falling back to CPU (int8)...")
+            transcription = _run_fw("cpu", "int8")
+    except ImportError:
+        try:
+            import whisper
+            print(f"transcribing with openai-whisper ({whisper_model}, lang={lang})...")
+            model = whisper.load_model(whisper_model)
+            res = model.transcribe(str(w16), language=lang if lang != "auto" else None, word_timestamps=True)
+            for seg in res.get("segments", []):
+                for w in seg.get("words", []):
+                    txt = (w.get("word") or "").strip()
+                    if txt:
+                        transcription.append({
+                            "offsets": {"from": int(round(w["start"] * 1000)), "to": int(round(w["end"] * 1000))},
+                            "text": txt,
+                        })
+        except ImportError:
+            raise SystemExit("Neither whisper-cli (+ model) nor faster-whisper / openai-whisper is available.")
+
+    wj.write_text(json.dumps({"transcription": transcription}, ensure_ascii=False), encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("project"); ap.add_argument("song"); ap.add_argument("--keywords", default="")
     ap.add_argument("--lang", default="en")
+    ap.add_argument("--whisper-model", default="small", help="Model for faster-whisper/openai-whisper fallback (e.g. small, medium, large-v3)")
     a = ap.parse_args()
     work = pathlib.Path(a.project) / "work"; work.mkdir(parents=True, exist_ok=True)
     song = work / "song.mp3"
@@ -48,9 +100,8 @@ def main():
     w16 = work / "song16.wav"; wj = work / "songw.json"
     if not wj.exists():
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(song), "-ar", "16000", "-ac", "1", str(w16)], check=True)
-        subprocess.run(["whisper-cli", "-m", str(MODEL), "-l", a.lang, "-f", str(w16), "-ml", "1", "-sow", "-ojf", "-of", str(work / "songw")],
-                       check=True, capture_output=True)
-    d = json.load(open(wj))
+        transcribe_words(w16, wj, a.lang, a.whisper_model)
+    d = json.load(open(wj, encoding="utf-8"))
     ws = [(s["offsets"]["from"] / 1000, re.sub(r"[^a-z0-9]", "", s["text"].lower())) for s in d["transcription"] if s["text"].strip()]
     print(f"whisper: {len(ws)} words")
     for k in [k.strip().lower() for k in a.keywords.split(",") if k.strip()]:
